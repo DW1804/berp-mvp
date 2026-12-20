@@ -34,6 +34,7 @@ export interface GuardEvaluationRequest {
     };
     snapshot?: {
       qty_available: number;
+      qty_reserved?: number;
     };
     reservations?: Array<{
       sku_id: string;
@@ -65,7 +66,7 @@ export interface GuardErrorResponse {
 
 export function evaluateGuard(guardId: string, seed: SeedState, req: GuardEvaluationRequest['context']): GuardErrorResponse {
   const errorCatalog = seed.error_catalog;
-  let catalogEntry: any = null;
+  let catalogEntry: SeedState['error_catalog'][string];
 
   switch (guardId) {
     case 'EC-01':
@@ -83,15 +84,15 @@ export function evaluateGuard(guardId: string, seed: SeedState, req: GuardEvalua
 
     case 'EC-02':
       catalogEntry = errorCatalog['ERR_SCRAP_APPROVAL_REQ'];
-      if (req.wo && req.component_sku_id && req.scrap_qty !== undefined) {
-        const comp = req.wo.components.find(c => c.sku_id === req.component_sku_id);
-        if (comp) {
-          const scrapPct = (req.scrap_qty / req.wo.planned_qty) * 100;
-          if (scrapPct > comp.scrap_rate_pct) {
-            if (!req.manager_approved || !req.scrap_reason) {
-              return { ...catalogEntry, passed: false };
-            }
-          }
+      {
+        const comp = req.wo?.components.find(c => c.sku_id === req.component_sku_id);
+        if (!req.wo || !comp || req.scrap_qty === undefined || !Number.isFinite(req.scrap_qty)
+          || req.scrap_qty < 0 || req.wo.planned_qty <= 0) {
+          return { ...catalogEntry, passed: false };
+        }
+        const scrapPct = (req.scrap_qty / req.wo.planned_qty) * 100;
+        if (scrapPct > comp.scrap_rate_pct && (!req.manager_approved || !req.scrap_reason?.trim())) {
+          return { ...catalogEntry, passed: false };
         }
       }
       break;
@@ -110,12 +111,16 @@ export function evaluateGuard(guardId: string, seed: SeedState, req: GuardEvalua
       catalogEntry = errorCatalog['ERR_NEGATIVE_STOCK'];
       if (req.snapshot && req.request && req.reservations) {
         const { sku_id, stock_source, qty_to_issue, reservation_id } = req.request;
-        // Calculate active reservations excluding current request's reservation if any
-        const activeResSum = req.reservations
-          .filter(r => r.sku_id === sku_id && r.stock_source === stock_source && r.allocation_state === 'ACTIVE' && r.reservation_id !== reservation_id)
-          .reduce((acc, r) => acc + r.qty_reserved, 0);
-        
-        const availableForRequest = req.snapshot.qty_available - activeResSum; // simplified or qty_on_hand - activeResSum
+        const active = req.reservations.filter(r =>
+          r.sku_id === sku_id && r.stock_source === stock_source && r.allocation_state === 'ACTIVE',
+        );
+        const activeTotal = active.reduce((sum, r) => sum + r.qty_reserved, 0);
+        const ownHold = reservation_id
+          ? active.find(r => r.reservation_id === reservation_id)?.qty_reserved ?? 0
+          : 0;
+        // qty_available already excludes the holds reported by the snapshot.
+        const extraHolds = Math.max(0, activeTotal - (req.snapshot.qty_reserved ?? 0));
+        const availableForRequest = req.snapshot.qty_available - extraHolds + ownHold;
         if (availableForRequest < qty_to_issue) {
           return { ...catalogEntry, passed: false };
         }
@@ -141,7 +146,7 @@ export function evaluateGuard(guardId: string, seed: SeedState, req: GuardEvalua
 
   // If no error triggered, return passed structure
   return {
-    error_code: catalogEntry?.error_code || 'OK',
+    error_code: 'OK',
     guard_id: guardId,
     http_status: 200,
     severity: 'PASSED',

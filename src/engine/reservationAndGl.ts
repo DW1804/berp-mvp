@@ -12,7 +12,7 @@ export interface MutationResult {
 }
 
 export function mutateReservation(seed: SeedState, mutation: ReservationMutation): MutationResult {
-  const reservations = JSON.parse(JSON.stringify(seed.reservations)) as SeedState['reservations'];
+  const reservations = seed.reservations.map(row => ({ ...row }));
   const res = reservations.find(r => r.reservation_id === mutation.reservation_id);
 
   if (!res) {
@@ -35,6 +35,24 @@ export function mutateReservation(seed: SeedState, mutation: ReservationMutation
   return { success: true, reservations };
 }
 
+type InventoryRow = SeedState['initial_snapshot']['inventory_snapshots'][number];
+
+/** Retain holds outside this simulator while reflecting reservation transitions.
+ * The quantities on hand remain a read-only historical snapshot. */
+export function previewInventoryReservations(
+  row: InventoryRow,
+  baseline: SeedState['reservations'],
+  current: SeedState['reservations'],
+): InventoryRow {
+  const active = (reservations: SeedState['reservations']) => reservations
+    .filter(res => res.allocation_state === 'ACTIVE' && res.sku_id === row.sku_id && res.stock_source === row.stock_source)
+    .reduce((sum, res) => sum + res.qty_reserved, 0);
+  const delta = active(current) - active(baseline);
+  if (delta === 0) return row;
+  const held = Math.max(0, row.qty_reserved + delta);
+  return { ...row, qty_reserved: held, qty_available: Math.max(0, row.qty_available + row.qty_reserved - held) };
+}
+
 export interface JournalEntryLine {
   account: string;
   debit: number;
@@ -50,7 +68,12 @@ export interface JournalPreviewResult {
 
 export function previewGlJournal(seed: SeedState, method: 'AVG' | 'STD' | 'FIFO' | '811', amountOverride?: number): JournalPreviewResult {
   const gl = seed.gl_accounts;
-  let amount = amountOverride ?? 3250000; // default total value of issued materials in WO-2026-003 (e.g. 50 * 65000)
+  const consumptions = seed.work_order.components.flatMap(component => [
+    ...(component.consumed_lots ?? []), ...(component.consumed_serials ?? []),
+  ]);
+  const amount = amountOverride ?? consumptions.reduce(
+    (total, row) => total + row.qty_consumed * row.unit_cost_layer, 0,
+  );
   let lines: JournalEntryLine[] = [];
 
   switch (method) {
@@ -69,7 +92,6 @@ export function previewGlJournal(seed: SeedState, method: 'AVG' | 'STD' | 'FIFO'
         { account: gl['6321_cogs_variance'], debit: variance, credit: 0, description: 'Material Cost Variance (Standard vs Actual)' },
         { account: gl['1521_raw_material'], debit: 0, credit: amount, description: 'Credit Raw Materials Inventory at Actual' },
       ];
-      amount = stdAmount + variance;
       break;
 
     case 'FIFO':

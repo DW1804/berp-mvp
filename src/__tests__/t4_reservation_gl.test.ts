@@ -52,3 +52,21 @@ describe('T4: Reservation Mutation & GL Preview Engine', () => {
     expect(preview.lines[0].debit).toBe(150000);
   });
 });
+
+it('applies a reservation once when chaining the returned state', () => {
+  const seed = loadSeedState();
+  const reservation_id = 'RSV-WO003-01';
+  const result = mutateReservation(seed, { reservation_id, target_state: 'CONSUMED' });
+  expect(result.success).toBe(true);
+  expect(seed.reservations.find(row => row.reservation_id === reservation_id)).toMatchObject({ allocation_state: 'ACTIVE', qty_reserved: 40 });
+  const repeat = mutateReservation({ ...seed, reservations: result.reservations }, { reservation_id, target_state: 'RELEASED' });
+  expect(repeat.success).toBe(false);
+  expect(repeat.reservations).toEqual(result.reservations);
+});
+
+it.each(['AVG', 'STD', 'FIFO', '811'] as const)('produces a balanced %s preview', method => {
+  const seed = loadSeedState();
+  const result = previewGlJournal(seed, method, 999_900);
+  expect(result.lines.reduce((sum, row) => sum + row.debit, 0)).toBeCloseTo(999_900);
+  expect(result.lines.reduce((sum, row) => sum + row.credit, 0)).toBeCloseTo(999_900);
+});

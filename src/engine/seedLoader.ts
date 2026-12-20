@@ -81,6 +81,12 @@ export const SnapshotSchema = z.object({
   inventory_snapshots: z.array(InventorySnapshotSchema),
 });
 
+const SnapshotPatchSchema = z.object({
+  lots: z.array(LotSchema.partial().required({ lot_id: true, sku_id: true })),
+  serial_units: z.array(SerialUnitSchema.partial().required({ serial_batch_id: true, sku_id: true })),
+  inventory_snapshots: z.array(InventorySnapshotSchema.partial().required({ stock_source: true, sku_id: true })),
+});
+
 export const WorkOrderComponentSchema = z.object({
   sku_id: z.string(),
   qty_per_unit: z.number(),
@@ -125,7 +131,7 @@ export const SeedStateSchema = z.object({
   error_catalog: z.record(z.string(), ErrorCatalogEntrySchema),
   reservations: z.array(ReservationSchema),
   initial_snapshot: SnapshotSchema,
-  post_gi_state: SnapshotSchema,
+  post_gi_state: SnapshotPatchSchema,
   work_order: WorkOrderSchema,
 });
 
@@ -139,18 +145,28 @@ export function loadSeedState(): SeedState {
   return result.data;
 }
 
+function mergeRows<T extends object>(base: T[], patch: Partial<T>[], key: (row: Partial<T>) => string) {
+  const rows = new Map<string, Partial<T>>(base.map(row => [key(row), { ...row }]));
+  for (const row of patch) {
+    const id = key(row);
+    rows.set(id, { ...rows.get(id), ...row });
+  }
+  return [...rows.values()];
+}
+
+/** Overlay only the changed fields on matched rows, retaining unrelated inventory. */
+export function mergeSnapshot(initial: z.infer<typeof SnapshotSchema>, patch: z.infer<typeof SnapshotPatchSchema>) {
+  return SnapshotSchema.parse({
+    lots: mergeRows(initial.lots, patch.lots, row => JSON.stringify([row.sku_id, row.lot_id])),
+    serial_units: mergeRows(initial.serial_units, patch.serial_units, row => JSON.stringify([row.sku_id, row.serial_batch_id])),
+    inventory_snapshots: mergeRows(initial.inventory_snapshots, patch.inventory_snapshots,
+      row => JSON.stringify([row.sku_id, row.stock_source])),
+  });
+}
+
 export function hydrateState(mode: 'initial' | 'post_gi' = 'initial'): SeedState {
   const seed = loadSeedState();
-  if (mode === 'post_gi') {
-    // Deep merge post_gi_state onto initial_snapshot
-    return {
-      ...seed,
-      initial_snapshot: {
-        lots: seed.post_gi_state.lots as any,
-        serial_units: seed.post_gi_state.serial_units as any,
-        inventory_snapshots: seed.post_gi_state.inventory_snapshots as any,
-      },
-    };
-  }
-  return seed;
+  return mode === 'post_gi'
+    ? { ...seed, initial_snapshot: mergeSnapshot(seed.initial_snapshot, seed.post_gi_state) }
+    : seed;
 }

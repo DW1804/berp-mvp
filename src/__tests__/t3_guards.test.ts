@@ -83,3 +83,43 @@ describe('T3: Guard Engine (EC-01 .. EC-05)', () => {
     expect(res.severity).toBe('BLOCKED');
   });
 });
+
+it('EC-02 blocks missing or unknown components and an empty approval reason', () => {
+  const seed = loadSeedState();
+  const context = { wo: seed.work_order, scrap_qty: 2, manager_approved: true, scrap_reason: ' ' };
+  for (const component_sku_id of [undefined, 'UNKNOWN', 'RAW-006']) {
+    expect(evaluateGuard('EC-02', seed, { ...context, component_sku_id })).toMatchObject({
+      passed: false, error_code: 'ERR_SCRAP_APPROVAL_REQ', severity: 'BLOCKED',
+    });
+  }
+});
+
+it('EC-04 counts active reservations once and grants only the matching hold', () => {
+  const seed = loadSeedState();
+  const stock = seed.initial_snapshot.inventory_snapshots.find(row => row.sku_id === 'RAW-010')!;
+  const pass = (qty_to_issue: number, reservation_id?: string, snapshot = stock) => evaluateGuard('EC-04', seed, {
+    snapshot, reservations: seed.reservations, request: { sku_id: stock.sku_id, stock_source: stock.stock_source, qty_to_issue, reservation_id },
+  }).passed;
+  expect(pass(90)).toBe(true);
+  expect(pass(91)).toBe(false);
+  expect(pass(150, 'RSV-WO003-06')).toBe(true);
+  expect(pass(151, 'RSV-WO003-06')).toBe(false);
+  expect(pass(91, 'RSV-WO003-01')).toBe(false);
+  const postGi = seed.post_gi_state.inventory_snapshots.find(row => row.sku_id === 'RAW-010')!;
+  expect(pass(40, undefined, { ...stock, ...postGi })).toBe(true);
+  expect(pass(41, undefined, { ...stock, ...postGi })).toBe(false);
+});
+
+it('EC-03 passes an open period; EC-04 passes exact available stock; EC-05 passes an unexpired lot', () => {
+  const seed = loadSeedState();
+  expect(evaluateGuard('EC-03', seed, { period: { status: 'OPEN' }, wo: seed.work_order }).passed).toBe(true);
+  const stock = seed.initial_snapshot.inventory_snapshots[0];
+  expect(evaluateGuard('EC-04', seed, {
+    snapshot: stock, reservations: seed.reservations,
+    request: { sku_id: stock.sku_id, stock_source: stock.stock_source, qty_to_issue: stock.qty_available },
+  }).passed).toBe(true);
+  expect(evaluateGuard('EC-05', seed, {
+    meta: seed.meta, lots: [{ lot_id: 'ok', tracking_type: 'LOT', expiry_date: '2027-05-01', status: 'VALID' }],
+    request: { active_lot_id: 'ok', doc_type: 'GI', sku_id: stock.sku_id, stock_source: stock.stock_source, qty_to_issue: 1 },
+  }).passed).toBe(true);
+});
