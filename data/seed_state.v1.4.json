@@ -1,0 +1,153 @@
+{
+  "meta": {
+    "schema_version": "1.4.0-handoff-candidate",
+    "scenario_id": "MVP_FG001_AIR_PURIFIER",
+    "simulation_date": "2026-12-20",
+    "active_period_id": "2026-12",
+    "tolerance_pct_grn": 5.0,
+    "import_policy": {
+      "allow_raw_csv_overwrite_runtime_seed": false,
+      "source_note": "Runtime seed độc lập với raw CSV; wo_status WO-2026-003 được chuẩn hóa thành IN_PROGRESS"
+    },
+    "invariants": {
+      "lot_sum_matches_snapshot_on_initial": true,
+      "reservation_mutation_mode": "ATOMIC_RELEASE_OR_CONSUME"
+    }
+  },
+  "periods": [
+    { "period_id": "2026-12", "status": "OPEN", "locked_at": null },
+    { "period_id": "2026-01", "status": "LOCKED", "locked_at": "2026-02-05T17:00:00+07:00" }
+  ],
+  "gl_accounts": {
+    "1521_raw_material": "1521",
+    "1522_consumable": "1522",
+    "1531_supplies_legacy": "1531",
+    "1541_wip": "1541",
+    "1551_finished_goods": "1551",
+    "6321_cogs_variance": "6321",
+    "1381_pending_claim": "1381",
+    "811_other_expense": "811"
+  },
+  "error_catalog": {
+    "ERR_GRN_TOLERANCE": {
+      "error_code": "ERR_GRN_TOLERANCE",
+      "guard_id": "EC-01",
+      "http_status": 422,
+      "severity": "BLOCKED",
+      "trigger_condition": "po.qty_received < po.qty_ordered && ((po.qty_ordered - po.qty_received) / po.qty_ordered * 100) > po.tolerance_pct",
+      "required_action": "Giữ PO ở PARTIAL, bật tolerance <= 5% để đóng PO, hoặc tạo Backorder/Purchase Return"
+    },
+    "ERR_SCRAP_APPROVAL_REQ": {
+      "error_code": "ERR_SCRAP_APPROVAL_REQ",
+      "guard_id": "EC-02",
+      "http_status": 403,
+      "severity": "BLOCKED",
+      "trigger_condition": "comp = wo.components.find(c => c.sku_id === request.component_sku_id); (request.scrap_qty / wo.planned_qty * 100) > comp.scrap_rate_pct && (!request.manager_approved || !request.scrap_reason)",
+      "required_action": "Truyền component_sku_id, nhập scrap_reason và manager_approved = true trước khi cấp bù"
+    },
+    "ERR_PERIOD_LOCKED": {
+      "error_code": "ERR_PERIOD_LOCKED",
+      "guard_id": "EC-03",
+      "http_status": 409,
+      "severity": "BLOCKED",
+      "trigger_condition": "period.status === 'LOCKED' || wo.wo_status === 'CLOSED'",
+      "required_action": "Chặn sửa WO đã CLOSED hoặc kỳ LOCKED; mở Rework WO hoặc phiếu điều chỉnh kỳ mở"
+    },
+    "ERR_NEGATIVE_STOCK": {
+      "error_code": "ERR_NEGATIVE_STOCK",
+      "guard_id": "EC-04",
+      "http_status": 422,
+      "severity": "BLOCKED",
+      "trigger_condition": "available_for_request(snapshot.qty_available, reservations_by_key(sku_id, stock_source, 'ACTIVE'), request.reservation_id) < request.qty_to_issue",
+      "required_action": "Kiểm tra GRN DRAFT, giải phóng reservation hết hạn hoặc bổ sung tồn khả dụng trước khi POST GI"
+    },
+    "ERR_LOT_EXPIRED": {
+      "error_code": "ERR_LOT_EXPIRED",
+      "guard_id": "EC-05",
+      "http_status": 422,
+      "severity": "BLOCKED",
+      "trigger_condition": "lot = lots.find(l => l.lot_id === request.active_lot_id); lot.tracking_type === 'LOT' && meta.simulation_date > lot.expiry_date && request.doc_type === 'GI'",
+      "required_action": "Chặn xuất sản xuất (GI); chỉ cho phép TRF sang WH-SCRAP hoặc ADJ hủy lô (FEFO)"
+    }
+  },
+  "reservations": [
+    { "reservation_id": "RSV-UPSTREAM-01", "work_order_id": null, "po_id": "PO-2026-010", "sku_id": "RAW-001", "stock_source": "WH-RM", "qty_reserved": 200, "allocation_state": "ACTIVE" },
+    { "reservation_id": "RSV-WO003-01", "work_order_id": "WO-2026-003", "sku_id": "SEMI-001", "stock_source": "WH-WIP", "qty_reserved": 40, "allocation_state": "ACTIVE" },
+    { "reservation_id": "RSV-WO003-02", "work_order_id": "WO-2026-003", "sku_id": "SEMI-002", "stock_source": "WH-WIP", "qty_reserved": 40, "allocation_state": "ACTIVE" },
+    { "reservation_id": "RSV-WO003-03", "work_order_id": "WO-2026-003", "sku_id": "RAW-006", "stock_source": "WH-RM", "qty_reserved": 100, "allocation_state": "ACTIVE" },
+    { "reservation_id": "RSV-WO003-04", "work_order_id": "WO-2026-003", "sku_id": "RAW-007", "stock_source": "WH-RM", "qty_reserved": 100, "allocation_state": "ACTIVE" },
+    { "reservation_id": "RSV-WO003-05", "work_order_id": "WO-2026-003", "sku_id": "RAW-009", "stock_source": "EXISTING_STOCK_WH-RM", "qty_reserved": 0, "allocation_state": "CONSUMED" },
+    { "reservation_id": "RSV-WO003-06", "work_order_id": "WO-2026-003", "sku_id": "RAW-010", "stock_source": "WH-RM", "qty_reserved": 60, "allocation_state": "ACTIVE" }
+  ],
+  "initial_snapshot": {
+    "lots": [
+      { "lot_id": "LOT-RAW009-2026A", "sku_id": "RAW-009", "tracking_type": "LOT", "stock_source": "EXISTING_STOCK_WH-RM", "expiry_date": "2027-06-30", "qty_on_hand": 30, "unit_cost": 65000, "status": "VALID" },
+      { "lot_id": "LOT-RAW009-2026B", "sku_id": "RAW-009", "tracking_type": "LOT", "stock_source": "EXISTING_STOCK_WH-RM", "expiry_date": "2027-08-31", "qty_on_hand": 35, "unit_cost": 65000, "status": "VALID" },
+      { "lot_id": "LOT-RAW009-2025Z", "sku_id": "RAW-009", "tracking_type": "LOT", "stock_source": "EXISTING_STOCK_WH-RM", "expiry_date": "2026-10-31", "qty_on_hand": 15, "unit_cost": 62000, "status": "EXPIRED" }
+    ],
+    "serial_units": [
+      { "serial_batch_id": "SN-RAW010-FIFO-1", "sku_id": "RAW-010", "tracking_type": "SERIAL", "stock_source": "WH-RM", "received_date": "2026-11-01", "qty_on_hand": 90, "unit_cost": 122000, "status": "VALID" },
+      { "serial_batch_id": "SN-RAW010-FIFO-2", "sku_id": "RAW-010", "tracking_type": "SERIAL", "stock_source": "WH-RM", "received_date": "2026-12-01", "qty_on_hand": 60, "unit_cost": 128000, "status": "VALID" }
+    ],
+    "inventory_snapshots": [
+      { "stock_source": "EXISTING_STOCK_WH-RM", "sku_id": "RAW-009", "qty_on_hand": 80, "qty_reserved": 50, "qty_available": 30 },
+      { "stock_source": "WH-RM", "sku_id": "RAW-010", "qty_on_hand": 150, "qty_reserved": 60, "qty_available": 90 }
+    ]
+  },
+  "post_gi_state": {
+    "lots": [
+      { "lot_id": "LOT-RAW009-2026A", "sku_id": "RAW-009", "qty_on_hand": 0, "status": "DEPLETED" },
+      { "lot_id": "LOT-RAW009-2026B", "sku_id": "RAW-009", "qty_on_hand": 15, "status": "VALID" },
+      { "lot_id": "LOT-RAW009-2025Z", "sku_id": "RAW-009", "qty_on_hand": 15, "status": "EXPIRED" }
+    ],
+    "serial_units": [
+      { "serial_batch_id": "SN-RAW010-FIFO-1", "sku_id": "RAW-010", "qty_on_hand": 40, "status": "VALID" },
+      { "serial_batch_id": "SN-RAW010-FIFO-2", "sku_id": "RAW-010", "qty_on_hand": 60, "status": "VALID" }
+    ],
+    "inventory_snapshots": [
+      { "stock_source": "EXISTING_STOCK_WH-RM", "sku_id": "RAW-009", "qty_on_hand": 30, "qty_reserved": 0, "qty_available": 30 },
+      { "stock_source": "WH-RM", "sku_id": "RAW-010", "qty_on_hand": 100, "qty_reserved": 60, "qty_available": 40 }
+    ]
+  },
+  "work_order": {
+    "work_order_id": "WO-2026-003",
+    "period_id": "2026-12",
+    "bom_id": "BOM-FG-001",
+    "bom_version": "v1.2-normalized",
+    "fg_sku_id": "FG-001",
+    "wo_status": "IN_PROGRESS",
+    "planned_qty": 50,
+    "completed_fg_qty": 0,
+    "wip_qty": 50,
+    "scrap_control": { "scrap_qty": 0, "scrap_reason": null, "manager_approved": false },
+    "components": [
+      { "sku_id": "SEMI-001", "qty_per_unit": 1.0, "scrap_rate_pct": 0.5, "issued_qty": 50, "issue_method": "MANUAL", "stock_source": "WH-WIP" },
+      { "sku_id": "SEMI-002", "qty_per_unit": 1.0, "scrap_rate_pct": 0.5, "issued_qty": 50, "issue_method": "MANUAL", "stock_source": "WH-WIP" },
+      { "sku_id": "RAW-006", "qty_per_unit": 1.0, "scrap_rate_pct": 1.0, "issued_qty": 50, "issue_method": "MANUAL", "stock_source": "WH-RM" },
+      { "sku_id": "RAW-007", "qty_per_unit": 1.0, "scrap_rate_pct": 1.0, "issued_qty": 50, "issue_method": "MANUAL", "stock_source": "WH-RM" },
+      {
+        "sku_id": "RAW-009",
+        "qty_per_unit": 1.0,
+        "scrap_rate_pct": 0.0,
+        "issued_qty": 50,
+        "issue_method": "MANUAL",
+        "stock_source": "EXISTING_STOCK_WH-RM",
+        "consumed_lots": [
+          { "lot_id": "LOT-RAW009-2026A", "qty_consumed": 30, "unit_cost_layer": 65000 },
+          { "lot_id": "LOT-RAW009-2026B", "qty_consumed": 20, "unit_cost_layer": 65000 }
+        ]
+      },
+      {
+        "sku_id": "RAW-010",
+        "qty_per_unit": 1.0,
+        "scrap_rate_pct": 0.5,
+        "issued_qty": 50,
+        "issue_method": "MANUAL",
+        "stock_source": "WH-RM",
+        "consumed_serials": [
+          { "serial_batch_id": "SN-RAW010-FIFO-1", "qty_consumed": 50, "unit_cost_layer": 122000 }
+        ]
+      }
+    ]
+  }
+}

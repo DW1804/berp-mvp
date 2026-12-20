@@ -1,0 +1,11 @@
+# BERP — Technical Specification (MVP v1.0)
+- Scope: Static learning tracks (Warehouse, Manufacturing/BOM/WIP, Costing/GL — no personalization) + cross-module simulator for `FG-001` (`WO-2026-003`).
+- Single Source of Truth: `data/seed_state.v1.4.json`.
+- Architecture:
+  - UI: Static Tracks, Simulator (`FG-001`), Rule & Audit Inspector + 1-click Reset.
+  - Pure TS Engine: Zod schema validation, `hydrateState()` (deep-merge `post_gi_state`), `guardEngine.ts` (`EC-01`..`EC-05`), `reservationAndGl.ts` (atomic reservations + `AVG`/`STD`/`FIFO`/`811` preview).
+- Acceptance Criteria:
+  - AC-1: Load & validate `seed_state.v1.4.json` with Zod without raw CSV overwrite.
+  - AC-2: Deep-merge preserves `RAW-009` (`80 -> 30`) and `RAW-010` (`150 -> 100`) invariants plus secondary SKUs.
+  - AC-3: Unit tests pass for happy path and all 5 `BLOCKED` guards.
+  - AC-4: GL panels show `Simulation / Educational only` badge; Reset restores v1.4.

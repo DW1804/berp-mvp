@@ -1,0 +1,10 @@
+# BERP Project Rules for Cline
+- ALWAYS use `data/seed_state.v1.4.json` as the single source of truth for runtime state.
+- NEVER overwrite runtime seed data with raw CSV files or unnormalized notebook sources.
+- Keep `meta.simulation_date` (`2026-12-20`) and `import_policy.allow_raw_csv_overwrite_runtime_seed: false`.
+- Hydrate state by deep-merging `post_gi_state` onto `initial_snapshot` so secondary SKUs are preserved.
+- Enforce atomic mutations on `reservations` (`ACTIVE` -> `CONSUMED` / `RELEASED`).
+- Preserve `error_catalog` codes (`ERR_GRN_TOLERANCE`, `ERR_SCRAP_APPROVAL_REQ`, `ERR_PERIOD_LOCKED`, `ERR_NEGATIVE_STOCK`, `ERR_LOT_EXPIRED`) and return `{ error_code, guard_id, http_status, severity, required_action }`.
+- Require `component_sku_id` when evaluating `ERR_SCRAP_APPROVAL_REQ`.
+- Display `Simulation / Educational only` badge on all GL/accounting panels.
+- Execute tasks sequentially (`T1 -> T2 -> T3 -> T4 -> T5`) and run `vitest` after each task.
