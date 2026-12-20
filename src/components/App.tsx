@@ -1,15 +1,15 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { hydrateState } from '../engine/seedLoader';
 import { evaluateGuard, type GuardEvaluationRequest } from '../engine/guardEngine';
 import { mutateReservation, previewGlJournal, previewInventoryReservations, type JournalPreviewResult } from '../engine/reservationAndGl';
+import { t, type Language } from '../engine/i18n';
 
 const guards = ['EC-01', 'EC-02', 'EC-03', 'EC-04', 'EC-05'] as const;
 const methods = ['AVG', 'STD', 'FIFO', '811'] as const;
-const badge = 'Simulation / Educational only';
 type Guard = (typeof guards)[number];
 const panel = 'space-y-3 rounded-xl border border-slate-700 bg-slate-800 p-5';
-const field = 'rounded border border-slate-500 bg-slate-900 p-2';
-const button = 'rounded bg-indigo-700 px-3 py-2 text-white';
+const field = 'rounded border border-slate-500 bg-slate-900 p-2 text-slate-100';
+const button = 'rounded bg-indigo-700 px-3 py-2 text-white hover:bg-indigo-600 transition-colors';
 const money = (amount: number) => amount.toLocaleString();
 
 function fresh() {
@@ -25,13 +25,30 @@ function fresh() {
 }
 
 export function App() {
-  const [tab, setTab] = useState<'tracks' | 'sim'>('tracks');
+  const [lang, setLang] = useState<Language>(() => {
+    try {
+      const saved = localStorage.getItem('berp_lang');
+      return saved === 'VI' ? 'VI' : 'EN';
+    } catch {
+      return 'EN';
+    }
+  });
+  const [tab, setTab] = useState<'tracks' | 'sim' | 'assessment'>('tracks');
   const [stage, setStage] = useState<'initial' | 'post_gi'>('initial');
   const [settings, setSettings] = useState(fresh);
   const [method, setMethod] = useState<JournalPreviewResult['method']>('AVG');
   const [scrapValue, setScrapValue] = useState(0);
   const [reservations, setReservations] = useState(() => hydrateState().reservations);
   const [audit, setAudit] = useState<string[]>([]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('berp_lang', lang);
+    } catch {}
+  }, [lang]);
+
+  const toggleLang = () => setLang(l => l === 'EN' ? 'VI' : 'EN');
+
   const snapshot = hydrateState(stage);
   const seed = { ...snapshot, reservations };
   const order = seed.work_order;
@@ -48,6 +65,7 @@ export function App() {
   );
   const update = <K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) =>
     setSettings(prev => ({ ...prev, [key]: value }));
+
   function reset() {
     setTab('tracks');
     setStage('initial');
@@ -57,6 +75,7 @@ export function App() {
     setReservations(hydrateState().reservations);
     setAudit([]);
   }
+
   function runGuard() {
     const contexts: Record<Guard, GuardEvaluationRequest['context']> = {
       'EC-01': { po: { qty_ordered: settings.ordered, qty_received: settings.received, tolerance_pct: seed.meta.tolerance_pct_grn } },
@@ -98,7 +117,7 @@ export function App() {
           <section className={panel}><h2>Manufacturing / BOM / WIP</h2><p>{order.bom_id} · {order.bom_version} · WIP: {order.wip_qty}</p><p>Read the bill of materials and compare each planned component with issued stock.</p>
             <ul>{order.components.map(row => <li key={row.sku_id}>{row.sku_id} · Issued: {row.issued_qty}</li>)}</ul>
           </section>
-          <section className={panel}><h2>Costing / GL</h2><p className="text-amber-300">{badge}</p><p>Compare material cost flows from raw inventory to WIP and review balanced journal lines.</p>
+          <section className={panel}><h2>Costing / GL</h2><p className="text-amber-300">{t(lang, 'badge')}</p><p>{t(lang, 'costingDesc')}</p>
             <ul>{Object.entries(seed.gl_accounts).map(([key, account]) => <li key={key}>{account} · {key.split('_').slice(1).join(' ')}</li>)}</ul>
           </section>
         </div>
@@ -158,7 +177,7 @@ export function App() {
             <h3>Audit history</h3>
             <ol aria-label="Audit history" aria-live="polite">{audit.map((entry, index) => <li key={index}>{entry}</li>)}</ol>
           </section>
-          <section className={panel}><h2>GL Preview</h2><p className="text-amber-300">{badge}</p>
+          <section className={panel}><h2>{t(lang, 'glPreview')}</h2><p className="text-amber-300">{t(lang, 'badge')}</p>
             <div className="flex gap-2">{methods.map(value => (
               <button key={value} className={button} aria-pressed={method === value} onClick={() => setMethod(value)}>{value}</button>
             ))}</div>
