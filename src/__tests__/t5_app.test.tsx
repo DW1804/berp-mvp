@@ -1,0 +1,38 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { expect, it } from 'vitest';
+import { App } from '../components/App';
+
+it('shows both GL sides, records guard and atomic reservation outcomes, and resets the simulator', () => {
+  render(<App />);
+  expect(screen.getByText('Simulation / Educational only')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Simulator' }));
+  expect(screen.getByText('Simulation / Educational only')).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: 'Debit' })).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: 'Credit' })).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Inventory snapshot'), { target: { value: 'post_gi' } });
+  expect(screen.getByText(/RAW-009 · QOH: 30/)).toBeInTheDocument();
+  expect(screen.getByText(/RAW-010 · QOH: 100/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Evaluate guard' }));
+  fireEvent.change(screen.getByLabelText(/^Guard$/), { target: { value: 'EC-02' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Evaluate guard' }));
+  const history = screen.getByRole('list', { name: 'Audit history' });
+  expect(within(history).getByText(/EC-01 · BLOCKED/)).toBeInTheDocument();
+  expect(within(history).getByText(/EC-02 · BLOCKED/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Consume' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Release' }));
+  expect(within(history).getByText(/ACTIVE → CONSUMED/)).toBeInTheDocument();
+  expect(within(history).getByText(/already CONSUMED/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText(/^Reservation$/), { target: { value: 'RSV-WO003-06' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Release' }));
+  expect(screen.getByText(/RAW-010 · QOH: 100 · Reserved: 0 · Available: 100/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '811' }));
+  fireEvent.change(screen.getByLabelText(/Illustrative abnormal scrap value/), { target: { value: '50' } });
+  expect(screen.getByText('Simulated total: 50 VND')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Simulator' }));
+  expect(screen.getByLabelText('Inventory snapshot')).toHaveValue('initial');
+  expect(screen.getByLabelText(/^Guard$/)).toHaveValue('EC-01');
+  expect(screen.getByRole('option', { name: /RSV-WO003-01 .*ACTIVE/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'AVG' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('list', { name: 'Audit history' })).toBeEmptyDOMElement();
+});
