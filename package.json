@@ -1,6 +1,6 @@
 {
   "name": "berp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "main": "index.js",
   "directories": {
     "doc": "docs"
@@ -8,13 +8,21 @@
   "scripts": {
     "test": "vitest run",
     "dev": "vite",
+    "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "erp",
+    "supply-chain",
+    "production",
+    "cost-accounting",
+    "simulation",
+    "educational"
+  ],
+  "author": "BERP Development Team",
   "license": "ISC",
-  "description": "",
+  "description": "Business Analyst ERP Simulator for Supply Chain, Production, and Cost Accounting (BERP v1.1)",
   "devDependencies": {
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^14.3.1",
